@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+    <title>Jaula tipo L - Paredes Completas y Externas</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            overscroll-behavior: none;
+            touch-action: none;
+            font-family: Arial, Helvetica, sans-serif;
+        }
+        canvas { display: block; touch-action: none; }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 10px;
+            pointer-events: none;
+            z-index: 10;
+            font-size: 14px;
+            border-left: 5px solid #ffaa00;
+        }
+        #info h1 {
+            margin: 0 0 5px 0;
+            font-size: 20px;
+            color: #ffaa00;
+        }
+        #info p {
+            margin: 3px 0;
+        }
+        #controles {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30, 30, 30, 0.85);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 50px;
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+            z-index: 20;
+            backdrop-filter: blur(5px);
+            border: 1px solid #555;
+            pointer-events: auto;
+        }
+        #controles label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        #controles input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: #ffaa00;
+        }
+        #controles button {
+            background: #ffaa00;
+            border: none;
+            color: #222;
+            padding: 8px 18px;
+            border-radius: 30px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 14px;
+            transition: 0.2s;
+        }
+        #controles button:hover {
+            background: #ffc34d;
+            transform: scale(1.05);
+        }
+        #medidas {
+            position: absolute;
+            bottom: 100px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.6);
+            color: #ddd;
+            padding: 12px 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            border: 1px solid #444;
+            z-index: 10;
+            line-height: 1.6;
+            pointer-events: none;
+        }
+        #medidas span {
+            color: #ffaa00;
+            font-weight: bold;
+        }
+        @media (max-width: 700px) {
+            #info { font-size: 12px; padding: 8px 12px; top: 12px; left: 12px; }
+            #info h1 { font-size: 16px; }
+            #controles {
+                width: 94%;
+                bottom: 14px;
+                border-radius: 18px;
+                gap: 8px 14px;
+                padding: 12px 14px;
+            }
+            #controles label { font-size: 13px; gap: 6px; }
+            #controles input[type="checkbox"] { width: 20px; height: 20px; }
+            #controles button { padding: 10px 16px; font-size: 13px; }
+            #medidas { display: none; }
+        }
+
+        @media (max-width: 420px) {
+            #info h1 { font-size: 14px; }
+            #info p { display: none; }
+            #controles label { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>🦜 Jaula tipo L para Aves</h1>
+        <p>Arrastra para rotar · Rueda para zoom</p>
+    </div>
+
+    <div id="medidas">
+        <strong>📐 Medidas reales</strong><br/>
+        Lado largo: <span>2.50 m</span><br/>
+        Lado corto: <span>2.10 m</span><br/>
+        Profundidad: <span>0.47 m</span><br/>
+        Altura: <span>1.85 m</span>
+    </div>
+
+    <div id="controles">
+        <label><input type="checkbox" id="chkTecho" checked /> Techo</label>
+        <label><input type="checkbox" id="chkPiso" checked /> Piso</label>
+        <label><input type="checkbox" id="chkParedesCompletas" checked /> Paredes completas</label>
+        <label><input type="checkbox" id="chkParedesExternas" checked /> Paredes externas</label>
+        <label><input type="checkbox" id="chkRealismo" /> Realismo</label>
+        <button id="btnReset">↺ Reset vista</button>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ---------- CONFIGURACIÓN DE MEDIDAS ----------
+        const LARGO = 2.50;
+        const CORTO = 2.10;
+        const PROFUNDIDAD = 0.47;
+        const ALTURA_JAULA = 1.85;
+
+        // Tamaño de los cuadros de la malla
+        const TAMANO_CUADRO = 0.12;
+
+        // ---------- ESCENA, CÁMARA Y RENDER ----------
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a2a3a);
+
+        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(5, 3, 5);
+        camera.lookAt(0, 0.8, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0.8, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.enablePan = false;
+        controls.minDistance = 1.5;
+        controls.maxDistance = 12;
+        controls.update();
+
+        // ---------- LUCES ----------
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffeedd, 1);
+        dirLight.position.set(3, 6, 4);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        const d = 5;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.camera.near = 1;
+        dirLight.shadow.camera.far = 10;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0x88aaff, 0.4);
+        fillLight.position.set(-2, 1, 3);
+        scene.add(fillLight);
+
+        // Suelo invisible para sombras
+        const groundGeo = new THREE.PlaneGeometry(10, 10);
+        const groundMat = new THREE.ShadowMaterial({ opacity: 0.3 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.01;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // ---------- FUNCIÓN PARA CREAR UNA BARRA ----------
+        function createBar(x1, y1, z1, x2, y2, z2, color = 0xcccccc, radius = 0.015) {
+            const start = new THREE.Vector3(x1, y1, z1);
+            const end = new THREE.Vector3(x2, y2, z2);
+            const direction = new THREE.Vector3().subVectors(end, start);
+            const length = direction.length();
+            if (length < 0.001) return null;
+            const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+
+            const geometry = new THREE.CylinderGeometry(radius, radius, length, 6);
+            const material = new THREE.MeshStandardMaterial({
+                color: color,
+                metalness: 0.3,
+                roughness: 0.6
+            });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.copy(mid);
+            mesh.quaternion.setFromUnitVectors(
+                new THREE.Vector3(0, 1, 0),
+                direction.clone().normalize()
+            );
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return mesh;
+        }
+
+        // ---------- FUNCIÓN PARA CREAR MALLA DESDE LÍNEAS ----------
+        function createMeshFromLines(lineas, color = 0x88ccff, radius = 0.005) {
+            const group = new THREE.Group();
+            for (let i = 0; i < lineas.length; i += 2) {
+                const v1 = lineas[i];
+                const v2 = lineas[i + 1];
+                if (v1 && v2) {
+                    const bar = createBar(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, color, radius);
+                    if (bar) group.add(bar);
+                }
+            }
+            return group;
+        }
+
+        // ---------- TEXTURAS PROCEDURALES (CANVAS) PARA MODO REALISMO ----------
+        function createGrassTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#4a7c3a';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 2200; i++) {
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                const shade = 30 + Math.random() * 60;
+                ctx.strokeStyle = `rgb(${40 + shade * 0.3}, ${90 + shade}, ${40 + shade * 0.3})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + (Math.random() - 0.5) * 3, y - 4 - Math.random() * 4);
+                ctx.stroke();
+            }
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(10, 10);
+            return texture;
+        }
+
+        function createSkyTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 512);
+            grad.addColorStop(0, '#4a90d9');
+            grad.addColorStop(0.55, '#bcdff5');
+            grad.addColorStop(1, '#eaf6ff');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            for (let i = 0; i < 6; i++) {
+                const cx = Math.random() * 512;
+                const cy = 150 + Math.random() * 200;
+                for (let j = 0; j < 5; j++) {
+                    ctx.beginPath();
+                    ctx.ellipse(cx + j * 18, cy + (Math.random() - 0.5) * 10, 26, 14, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createMetalTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#9a9aa2';
+            ctx.fillRect(0, 0, 64, 64);
+            for (let i = 0; i < 400; i++) {
+                const y = Math.random() * 64;
+                ctx.strokeStyle = `rgba(${Math.random() > 0.5 ? 255 : 0},${Math.random() > 0.5 ? 255 : 0},${Math.random() > 0.5 ? 255 : 0},0.05)`;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(64, y + (Math.random() - 0.5) * 4);
+                ctx.stroke();
+            }
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(1, 4);
+            return texture;
+        }
+
+        // ---------- PLANTA DECORATIVA SIMPLE ----------
+        function crearPlanta(escala = 1) {
+            const grupo = new THREE.Group();
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.28, 6), trunkMat);
+            trunk.position.y = 0.14;
+            trunk.castShadow = true;
+            grupo.add(trunk);
+
+            const hojaMat = new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 1 });
+            const posicionesHojas = [
+                [0, 0.32, 0, 0.16],
+                [0.08, 0.26, 0.05, 0.12],
+                [-0.08, 0.28, -0.04, 0.13],
+                [0.02, 0.4, -0.06, 0.11]
+            ];
+            posicionesHojas.forEach(([x, y, z, r]) => {
+                const hoja = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), hojaMat);
+                hoja.position.set(x, y, z);
+                hoja.castShadow = true;
+                hoja.receiveShadow = true;
+                grupo.add(hoja);
+            });
+            grupo.scale.setScalar(escala);
+            return grupo;
+        }
+
+        // ---------- AVE DECORATIVA SIMPLE ----------
+        function crearAve(color = 0xdd8833) {
+            const grupo = new THREE.Group();
+            const cuerpoMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+            const cuerpo = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), cuerpoMat);
+            cuerpo.scale.set(1, 0.85, 1.6);
+            cuerpo.castShadow = true;
+            grupo.add(cuerpo);
+
+            const cabeza = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), cuerpoMat);
+            cabeza.position.set(0, 0.02, 0.06);
+            grupo.add(cabeza);
+
+            const picoMat = new THREE.MeshStandardMaterial({ color: 0xffaa33, roughness: 0.5 });
+            const pico = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.03, 6), picoMat);
+            pico.rotation.x = Math.PI / 2;
+            pico.position.set(0, 0.02, 0.09);
+            grupo.add(pico);
+
+            const alaMat = new THREE.MeshStandardMaterial({ color: 0x995522, roughness: 0.8, side: THREE.DoubleSide });
+            const alaGeo = new THREE.ConeGeometry(0.03, 0.09, 4);
+
+            const alaIzq = new THREE.Mesh(alaGeo, alaMat);
+            alaIzq.rotation.z = Math.PI / 2.2;
+            alaIzq.position.set(-0.045, 0.01, 0);
+            grupo.add(alaIzq);
+
+            const alaDer = new THREE.Mesh(alaGeo, alaMat);
+            alaDer.rotation.z = -Math.PI / 2.2;
+            alaDer.position.set(0.045, 0.01, 0);
+            grupo.add(alaDer);
+
+            grupo.userData.alaIzq = alaIzq;
+            grupo.userData.alaDer = alaDer;
+            return grupo;
+        }
+
+        // ---------- CONSTRUIR LA JAULA ----------
+        const jaulaGroup = new THREE.Group();
+
+        // Puntos clave
+        const O = new THREE.Vector3(0, 0, 0);
+        const A = new THREE.Vector3(LARGO, 0, 0);
+        const B = new THREE.Vector3(LARGO, 0, PROFUNDIDAD);
+        const C = new THREE.Vector3(0, 0, PROFUNDIDAD);
+        const D = new THREE.Vector3(0, 0, CORTO);
+        const E = new THREE.Vector3(PROFUNDIDAD, 0, CORTO);
+        const F = new THREE.Vector3(PROFUNDIDAD, 0, 0);
+
+        const O_top = new THREE.Vector3(0, ALTURA_JAULA, 0);
+        const A_top = new THREE.Vector3(LARGO, ALTURA_JAULA, 0);
+        const B_top = new THREE.Vector3(LARGO, ALTURA_JAULA, PROFUNDIDAD);
+        const C_top = new THREE.Vector3(0, ALTURA_JAULA, PROFUNDIDAD);
+        const D_top = new THREE.Vector3(0, ALTURA_JAULA, CORTO);
+        const E_top = new THREE.Vector3(PROFUNDIDAD, ALTURA_JAULA, CORTO);
+        const F_top = new THREE.Vector3(PROFUNDIDAD, ALTURA_JAULA, 0);
+
+        // ---- POSTES VERTICALES ----
+        const postColor = 0x888899;
+        const postRadius = 0.025;
+        const postes = [
+            [O, O_top], [A, A_top], [B, B_top], [C, C_top],
+            [D, D_top], [E, E_top], [F, F_top]
+        ];
+        const barrasEstructura = [];
+        postes.forEach(([p1, p2]) => {
+            const barra = createBar(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, postColor, postRadius);
+            jaulaGroup.add(barra);
+            barrasEstructura.push({ mesh: barra, tipo: 'poste', materialOriginal: barra.material });
+        });
+
+        // ---- VIGAS HORIZONTALES ----
+        const vigaColor = 0x9999aa;
+        const vigaRadius = 0.022;
+        const aristasInf = [
+            [O, A], [A, B], [B, C], [C, O],
+            [O, D], [D, E], [E, F], [F, O]
+        ];
+        const aristasSup = [
+            [O_top, A_top], [A_top, B_top], [B_top, C_top], [C_top, O_top],
+            [O_top, D_top], [D_top, E_top], [E_top, F_top], [F_top, O_top]
+        ];
+        [...aristasInf, ...aristasSup].forEach(([p1, p2]) => {
+            const barra = createBar(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, vigaColor, vigaRadius);
+            jaulaGroup.add(barra);
+            barrasEstructura.push({ mesh: barra, tipo: 'viga', materialOriginal: barra.material });
+        });
+
+        scene.add(jaulaGroup);
+
+        // ---- MATERIALES CON TEXTURA PARA MODO REALISMO ----
+        const metalTexture = createMetalTexture();
+        const materialPosteTexturizado = new THREE.MeshStandardMaterial({
+            color: postColor, map: metalTexture, metalness: 0.5, roughness: 0.55
+        });
+        const materialVigaTexturizado = new THREE.MeshStandardMaterial({
+            color: vigaColor, map: metalTexture, metalness: 0.5, roughness: 0.55
+        });
+
+        // ---------- GENERAR MALLA POR SEPARADO ----------
+        const meshColor = 0x88ccff;
+        const meshRadius = 0.005;
+
+        // Grupos para cada control
+        const grupoTecho = new THREE.Group();
+        const grupoPiso = new THREE.Group();
+        const grupoParedesCompletas = new THREE.Group();
+        const grupoParedesExternas = new THREE.Group();
+
+        // Almacenar líneas
+        const lineasTecho = [];
+        const lineasPiso = [];
+        const lineasParedesCompletas = [];
+        const lineasParedesExternas = [];
+
+        // Función para generar líneas de malla en una pared
+        // FIX: se agrega el parámetro explícito "tipo" para elegir el array
+        // destino ('techo' | 'piso' | 'completas' | 'externas'), en vez de
+        // inferirlo por los valores de Y (lo cual nunca podía dar 'externas'
+        // y por eso ese filtro quedaba siempre vacío).
+        function generarMallaPared(x1, z1, x2, z2, yMin, yMax, orientacion = 'xz', tipo = 'completas') {
+            const minX = Math.min(x1, x2);
+            const maxX = Math.max(x1, x2);
+            const minZ = Math.min(z1, z2);
+            const maxZ = Math.max(z1, z2);
+
+            // Determinar destino según el tipo explícito
+            let destino;
+            switch (tipo) {
+                case 'techo':
+                    destino = lineasTecho;
+                    break;
+                case 'piso':
+                    destino = lineasPiso;
+                    break;
+                case 'externas':
+                    destino = lineasParedesExternas;
+                    break;
+                case 'completas':
+                default:
+                    destino = lineasParedesCompletas;
+                    break;
+            }
+
+            // Líneas VERTICALES
+            for (let x = minX; x <= maxX; x += TAMANO_CUADRO) {
+                for (let z = minZ; z <= maxZ; z += TAMANO_CUADRO) {
+                    if (Math.abs(x - minX) < 0.001 || Math.abs(x - maxX) < 0.001 || 
+                        Math.abs(z - minZ) < 0.001 || Math.abs(z - maxZ) < 0.001) {
+                        destino.push(
+                            new THREE.Vector3(x, yMin, z),
+                            new THREE.Vector3(x, yMax, z)
+                        );
+                    }
+                }
+            }
+
+            // Líneas HORIZONTALES
+            if (yMin === yMax) {
+                // Techo o Piso
+                for (let y = yMin; y <= yMax; y += TAMANO_CUADRO) {
+                    for (let x = minX; x <= maxX; x += TAMANO_CUADRO) {
+                        destino.push(
+                            new THREE.Vector3(x, y, minZ),
+                            new THREE.Vector3(x, y, maxZ)
+                        );
+                    }
+                    for (let z = minZ; z <= maxZ; z += TAMANO_CUADRO) {
+                        destino.push(
+                            new THREE.Vector3(minX, y, z),
+                            new THREE.Vector3(maxX, y, z)
+                        );
+                    }
+                }
+            } else {
+                // Paredes
+                if (orientacion === 'x') {
+                    for (let y = yMin; y <= yMax; y += TAMANO_CUADRO) {
+                        for (let z = minZ; z <= maxZ; z += TAMANO_CUADRO) {
+                            destino.push(
+                                new THREE.Vector3(minX, y, z),
+                                new THREE.Vector3(maxX, y, z)
+                            );
+                        }
+                    }
+                } else if (orientacion === 'z') {
+                    for (let y = yMin; y <= yMax; y += TAMANO_CUADRO) {
+                        for (let x = minX; x <= maxX; x += TAMANO_CUADRO) {
+                            destino.push(
+                                new THREE.Vector3(x, y, minZ),
+                                new THREE.Vector3(x, y, maxZ)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- GENERAR TECHO ----
+        generarMallaPared(0, 0, LARGO, PROFUNDIDAD, ALTURA_JAULA, ALTURA_JAULA, 'xz', 'techo');
+        generarMallaPared(0, 0, PROFUNDIDAD, CORTO, ALTURA_JAULA, ALTURA_JAULA, 'xz', 'techo');
+
+        // ---- GENERAR PISO ----
+        generarMallaPared(0, 0, LARGO, PROFUNDIDAD, 0, 0, 'xz', 'piso');
+        generarMallaPared(0, 0, PROFUNDIDAD, CORTO, 0, 0, 'xz', 'piso');
+
+        // ---- GENERAR PAREDES COMPLETAS (TODAS) ----
+        // Brazo largo
+        generarMallaPared(0, 0, LARGO, 0, 0, ALTURA_JAULA, 'x', 'completas');           // interna (z=0)
+        generarMallaPared(PROFUNDIDAD, PROFUNDIDAD, LARGO, PROFUNDIDAD, 0, ALTURA_JAULA, 'x', 'completas'); // externa (z=PROFUNDIDAD) - solo tramo expuesto
+        generarMallaPared(LARGO, 0, LARGO, PROFUNDIDAD, 0, ALTURA_JAULA, 'z', 'completas'); // externa (x=LARGO)
+        generarMallaPared(0, 0, 0, PROFUNDIDAD, 0, ALTURA_JAULA, 'z', 'completas');     // interna (x=0)
+
+        // Brazo corto
+        generarMallaPared(0, 0, 0, CORTO, 0, ALTURA_JAULA, 'z', 'completas');           // interna (x=0)
+        generarMallaPared(PROFUNDIDAD, PROFUNDIDAD, PROFUNDIDAD, CORTO, 0, ALTURA_JAULA, 'z', 'completas'); // externa (x=PROFUNDIDAD) - solo tramo expuesto
+        generarMallaPared(0, CORTO, PROFUNDIDAD, CORTO, 0, ALTURA_JAULA, 'x', 'completas'); // externa (z=CORTO)
+
+        // ---- GENERAR PAREDES EXTERNAS (SOLO las que dan al exterior) ----
+        // Brazo largo: cara frontal (x=LARGO)
+        generarMallaPared(LARGO, 0, LARGO, PROFUNDIDAD, 0, ALTURA_JAULA, 'z', 'externas');
+        // Brazo largo: cara lateral externa (z=PROFUNDIDAD)
+        generarMallaPared(PROFUNDIDAD, PROFUNDIDAD, LARGO, PROFUNDIDAD, 0, ALTURA_JAULA, 'x', 'externas');
+        // Brazo corto: cara frontal (z=CORTO)
+        generarMallaPared(0, CORTO, PROFUNDIDAD, CORTO, 0, ALTURA_JAULA, 'x', 'externas');
+        // Brazo corto: cara lateral externa (x=PROFUNDIDAD)
+        generarMallaPared(PROFUNDIDAD, PROFUNDIDAD, PROFUNDIDAD, CORTO, 0, ALTURA_JAULA, 'z', 'externas');
+
+        // ---- CREAR MALLAS ----
+        grupoTecho.add(createMeshFromLines(lineasTecho, meshColor, meshRadius));
+        grupoPiso.add(createMeshFromLines(lineasPiso, meshColor, meshRadius));
+        grupoParedesCompletas.add(createMeshFromLines(lineasParedesCompletas, meshColor, meshRadius));
+        grupoParedesExternas.add(createMeshFromLines(lineasParedesExternas, meshColor, meshRadius));
+
+        // ---- AÑADIR A LA ESCENA ----
+        scene.add(grupoTecho);
+        scene.add(grupoPiso);
+        scene.add(grupoParedesCompletas);
+        scene.add(grupoParedesExternas);
+
+        // ---------- MODO REALISMO: cielo, patio, plantas y aves ----------
+        const grupoRealismo = new THREE.Group();
+        grupoRealismo.visible = false;
+
+        // Cielo (esfera grande con textura de degradado)
+        const skyTexture = createSkyTexture();
+        const skyGeo = new THREE.SphereGeometry(35, 24, 16);
+        const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide });
+        const sky = new THREE.Mesh(skyGeo, skyMat);
+        sky.position.y = 6;
+        grupoRealismo.add(sky);
+
+        // Piso del patio (césped) alrededor de la jaula
+        const grassTexture = createGrassTexture();
+        const patioGeo = new THREE.PlaneGeometry(9, 9);
+        const patioMat = new THREE.MeshStandardMaterial({ map: grassTexture, roughness: 1 });
+        const patioFloor = new THREE.Mesh(patioGeo, patioMat);
+        patioFloor.rotation.x = -Math.PI / 2;
+        patioFloor.position.set(LARGO / 2, -0.02, CORTO / 2);
+        patioFloor.receiveShadow = true;
+        grupoRealismo.add(patioFloor);
+
+        // Plantas decorativas
+        const planta1 = crearPlanta(1.3);
+        planta1.position.set(-0.4, 0, 0.9);
+        grupoRealismo.add(planta1);
+
+        const planta2 = crearPlanta(1.0);
+        planta2.position.set(1.7, 0, PROFUNDIDAD + 0.4);
+        grupoRealismo.add(planta2);
+
+        // Aves (ubicadas dentro del volumen interior de la jaula)
+        const avePosada = crearAve(0xcc7722);
+        avePosada.position.set(LARGO - 0.35, ALTURA_JAULA - 0.18, PROFUNDIDAD / 2);
+        avePosada.rotation.y = -Math.PI / 2;
+        grupoRealismo.add(avePosada);
+
+        const aveVolando = crearAve(0x4477aa);
+        const vueloBase = { x: LARGO / 2, y: 1.0, z: PROFUNDIDAD / 2 };
+        aveVolando.position.set(vueloBase.x, vueloBase.y, vueloBase.z);
+        grupoRealismo.add(aveVolando);
+
+        scene.add(grupoRealismo);
+
+        // Iluminación suave adicional (solo activa en modo realismo)
+        const hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x556b2f, 0.55);
+        hemiLight.visible = false;
+        scene.add(hemiLight);
+
+        const softFill = new THREE.DirectionalLight(0xfff2e0, 0.3);
+        softFill.position.set(-3, 4, -2);
+        softFill.visible = false;
+        scene.add(softFill);
+
+        // ---- CONTROLES DE VISIBILIDAD ----
+        document.getElementById('chkTecho').addEventListener('change', (e) => {
+            grupoTecho.visible = e.target.checked;
+        });
+        document.getElementById('chkPiso').addEventListener('change', (e) => {
+            grupoPiso.visible = e.target.checked;
+        });
+        document.getElementById('chkParedesCompletas').addEventListener('change', (e) => {
+            grupoParedesCompletas.visible = e.target.checked;
+        });
+        document.getElementById('chkParedesExternas').addEventListener('change', (e) => {
+            grupoParedesExternas.visible = e.target.checked;
+        });
+
+        let realismoActivo = false;
+        document.getElementById('chkRealismo').addEventListener('change', (e) => {
+            realismoActivo = e.target.checked;
+            grupoRealismo.visible = realismoActivo;
+            hemiLight.visible = realismoActivo;
+            softFill.visible = realismoActivo;
+            barrasEstructura.forEach(({ mesh, tipo, materialOriginal }) => {
+                mesh.material = realismoActivo
+                    ? (tipo === 'poste' ? materialPosteTexturizado : materialVigaTexturizado)
+                    : materialOriginal;
+            });
+        });
+
+        document.getElementById('btnReset').addEventListener('click', () => {
+            camera.position.set(5, 3, 5);
+            controls.target.set(0, 0.8, 0);
+            controls.update();
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            if (realismoActivo) {
+                const t = clock.getElapsedTime();
+                const flap = Math.sin(t * 10) * 0.5;
+                [avePosada, aveVolando].forEach((ave) => {
+                    ave.userData.alaIzq.rotation.z = Math.PI / 2.2 + flap * 0.4;
+                    ave.userData.alaDer.rotation.z = -Math.PI / 2.2 - flap * 0.4;
+                });
+                aveVolando.position.x = vueloBase.x + Math.sin(t * 0.6) * (LARGO / 2 - 0.45);
+                aveVolando.position.z = vueloBase.z + Math.sin(t * 1.7) * 0.08;
+                aveVolando.position.y = vueloBase.y + Math.sin(t * 0.9) * 0.45;
+                aveVolando.rotation.y = Math.cos(t * 0.6) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        console.log('🦜 Jaula tipo L con controles: Techo, Piso, Paredes completas y Paredes externas');
+    </script>
+</body>
+</html>
